@@ -144,7 +144,7 @@ export default function App() {
       <header className="topbar">
         <div className="brand">
           <span className="mark">⬡</span>
-          <span>ENVOY</span>
+          <span>LEDGER ENVOY</span>
           <span className="brand-sub">{t('st.tagline')}</span>
         </div>
         <div className="status">

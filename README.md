@@ -1,12 +1,12 @@
 <div align="center">
 
-# ⬡ Envoy
+# ⬡ Ledger Envoy
 
 **An AI agent that runs your crypto wallet — and can never move a cent without you.**
 
 *The agent proposes · you approve · your Ledger enforces.*
 
-🌐 **Live demo → https://kimilooo.github.io/envoy/**
+🌐 **Live demo → https://kimilooo.github.io/ledger-envoy/**
 
 **English** · [Français](#-français) · [Deutsch](#-deutsch) · [Türkçe](#-türkçe)
 
