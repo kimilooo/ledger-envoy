@@ -1,0 +1,34 @@
+{
+  "name": "envoy",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Envoy — an AI agent that runs your wallet via the Ledger Wallet CLI. You give it a goal, it plans and executes, and your Ledger signs every move.",
+  "scripts": {
+    "dev": "vite",
+    "server": "node cli-server.js",
+    "dev:all": "node cli-server.js & vite",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^0.104.2",
+    "@ledgerhq/context-module": "^2.1.0",
+    "@ledgerhq/device-management-kit": "^1.7.1",
+    "@ledgerhq/device-signer-kit-ethereum": "^1.16.0",
+    "@ledgerhq/device-transport-kit-speculos": "^1.2.1",
+    "@ledgerhq/device-transport-kit-web-hid": "^1.2.4",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "rxjs": "^7.8.2"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@vitejs/plugin-react": "^6.0.0",
+    "puppeteer-core": "^24.43.1",
+    "typescript": "~5.7.0",
+    "vite": "^8.0.0"
+  }
+}
