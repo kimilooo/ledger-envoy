@@ -11,6 +11,11 @@ dist-ssr
 # Logs
 *.log
 
+# CAL test key + generated filter bundles (never commit private keys)
+clearsign/cal.pem
+clearsign/cal.pub.pem
+clearsign/*.filters.json
+
 # Editor / OS
 .vscode/*
 !.vscode/extensions.json

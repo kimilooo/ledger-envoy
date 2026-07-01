@@ -6,7 +6,8 @@ import { runCopilot, hasKey, type Step, type PendingAction } from './lib/agent';
 import { runCli, checkBridge } from './lib/ledger-cli';
 import { isDeviceLive } from './lib/speculos';
 import { getDMK, connectDevice, isWebHidSupported, type DeviceMode } from './lib/ledger-dmk';
-import { createEthSigner, signTransaction, serializeLegacyTransaction, ethToWeiHex } from './lib/eth-signer';
+import { createEthSigner, signTransaction, getAddress } from './lib/eth-signer';
+import { isNativeSend, buildActionTx, attachAndVerify, broadcast } from './lib/tx-engine';
 import { useT, LANGS } from './lib/i18n';
 
 const KEY = import.meta.env.VITE_ANTHROPIC_API_KEY ?? '';
@@ -75,13 +76,34 @@ export default function App() {
     setSignState(null);
   }, []);
 
-  const buildTxBytes = (act: PendingAction) => {
-    const amountEth = (act.fields.find((f) => /PAY|AMOUNT/.test(f.label))?.value.match(/[\d.]+/) || ['0.01'])[0];
-    return serializeLegacyTransaction({
-      nonce: 0, gasPrice: '0x04a817c800', gasLimit: '0x5208',
-      to: '0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045',
-      value: ethToWeiHex(amountEth), data: '0x', chainId: 1,
-    });
+  // Sign the EXACT approved action on the device, verify the signature belongs
+  // to the connected account, and derive a real hash. Native ETH sends are
+  // built and signed on-device; swaps / multi-step flows execute through the
+  // CLI (they aren't a single plain tx), so we never fake-sign a fixed transfer.
+  const signOnDevice = async (act: PendingAction, signer: any, sentMsg: string) => {
+    if (!isNativeSend(act)) {
+      setSignState('This action executes as a multi-step flow through the Ledger Wallet CLI (not a single plain tx). Routing to the CLI…');
+      const r = await runCli(act.cliCommand);
+      setSignState(t('sign.done', { last: r.stdout.split('\n').filter(Boolean).slice(-1)[0] || '' }));
+      setPending(null);
+      return;
+    }
+    setSignState('Reading the connected account address from the device…');
+    const { address } = await getAddress(signer);
+    setSignState('Building the exact transaction the agent proposed (live nonce + fees)…');
+    const build = await buildActionTx(act, address);
+    setSignState(sentMsg);
+    const sig = await signTransaction(signer, build.unsignedBytes);
+    // Reject unless the signature recovers to the connected account.
+    const { serialized, hash, recovered } = attachAndVerify(build, sig, address);
+    const res = await broadcast(serialized, { dryRun: true });
+    // A native ETH transfer is clear-signed by the ETH app itself (it shows the
+    // real amount + recipient) — no CAL descriptor required, so this label is honest.
+    setSignState(
+      `✅ CLEAR-SIGNED (native transfer) · verified for ${recovered.slice(0, 8)}… · ${build.valueEth} ETH → ${build.to.slice(0, 8)}…\n` +
+      `${res.broadcast ? 'broadcast' : 'dry-run'} hash: ${hash}\n${res.explorerUrl}`,
+    );
+    setPending(null);
   };
 
   const onSign = useCallback(async () => {
@@ -91,16 +113,9 @@ export default function App() {
     try {
       // ── Real Ledger over USB (WebHID) ──
       if (deviceMode === 'webhid') {
-        if (!webhidSession) {
-          setSignState(t('sign.connectFirst'));
-          return;
-        }
+        if (!webhidSession) { setSignState(t('sign.connectFirst')); return; }
         const signer = createEthSigner(getDMK('webhid'), webhidSession);
-        const txBytes = buildTxBytes(act);
-        setSignState(t('sign.webhidSent'));
-        const sig = await signTransaction(signer, txBytes);
-        setSignState(t('sign.signed', { r: sig.r.slice(0, 16), s: sig.s.slice(0, 12), v: sig.v }));
-        setPending(null);
+        await signOnDevice(act, signer, t('sign.webhidSent'));
         return;
       }
 
@@ -116,11 +131,7 @@ export default function App() {
       const dmk = getDMK('speculos');
       const sessionId = await connectDevice(dmk, 'speculos');
       const signer = createEthSigner(dmk, sessionId);
-      const txBytes = buildTxBytes(act);
-      setSignState(t('sign.emulatorSent'));
-      const sig = await signTransaction(signer, txBytes);
-      setSignState(t('sign.signed', { r: sig.r.slice(0, 16), s: sig.s.slice(0, 12), v: sig.v }));
-      setPending(null);
+      await signOnDevice(act, signer, t('sign.emulatorSent'));
     } catch (e) {
       setSignState(t('sign.failed', { msg: (e as Error).message }));
     } finally {

@@ -113,7 +113,7 @@ async function runTool(name: string, input: any, setPending: (p: PendingAction) 
           { label: 'ACCOUNT', value: ADDRESS },
         ],
         cliCommand: `swap execute --from ${input.from} --to ${input.to} --amount ${input.amount}`,
-        note: 'The Ledger device clear-signs these exact swap fields; this mirrors the on-device view.',
+        note: 'These fields mirror the swap. Custom swap-field clear-signing needs a CAL descriptor (see clearsign/); otherwise the swap executes as a multi-step CLI flow.',
       });
       return 'Swap proposed. Waiting for the user to approve on their Ledger.';
     }
@@ -127,7 +127,7 @@ async function runTool(name: string, input: any, setPending: (p: PendingAction) 
           { label: 'ACCOUNT', value: ADDRESS },
         ],
         cliCommand: `send ${ACCOUNT} --to ${input.to} --amount '${input.amount} ${input.ticker}'`,
-        note: 'The Ledger device clear-signs these exact fields; this mirrors the on-device view.',
+        note: 'A native transfer is clear-signed by the Ledger ETH app itself — the device shows this exact amount and recipient before you approve.',
       });
       return 'Send proposed. Waiting for the user to approve on their Ledger.';
     }
