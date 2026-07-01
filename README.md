@@ -26,6 +26,30 @@ Giving an AI agent your private keys is dangerous — if it hallucinates, gets p
 - **Best USDC yield** — finds the best safe stablecoin yield (DeFiLlama), then prepares the move
 - **Recent transactions** · **Is my device genuine?**
 
+### 🛰️ Preflight Simulation — see what an action *costs* before you sign
+Most approval screens tell you what a transaction *is*. Envoy shows you what it
+will **do to your balances** — right in the approval panel, before your Ledger
+lights up:
+- 🔴 **what leaves** your wallet, 🟢 **what comes back** (minimum), and
+- ⚠️ how much of your money the action **exposes** (approvals / deposits) — the
+  way most drains actually happen — plus a plain-language *worst case* and
+  whether it's reversible.
+
+### 🔒 Provable signing — "proposes ≠ signs" is enforced
+- **Signs exactly what was proposed.** The approved action is turned into a real
+  EIP-1559 transaction with live nonce + fees — no hardcoded recipient, no
+  amount carried over by regex.
+- **The signature must be yours.** After signing, it must `recoverAddress` to the
+  connected account or it's rejected — a wrong recovery bit can't pass as signed.
+- **Real hash, honest labels.** The tx hash comes from the real signed bytes
+  (dry-run by default). Native transfers are genuinely **clear-signed** by the
+  ETH app; swaps route through the CLI rather than fake-signing a fixed transfer.
+- **Real clear-signing recipe.** [`clearsign/`](clearsign/) reproduces the
+  self-signed EIP-712 filter descriptors for a `CAL_TEST_KEY` Speculos app
+  (schemaHash / preimage per app-ethereum), with a fail-closed guard.
+- **Hardened bridge.** Agent commands are matched against an exact grammar and
+  run via `execFile` (no shell); CORS is locked to local origins.
+
 ### Two device modes
 - **Emulator** — the [Speculos](https://github.com/LedgerHQ/speculos) device simulator; test the full flow without hardware.
 - **Real Ledger** — connect your physical Ledger over USB (WebHID, Chrome/Edge). You review and approve on the device itself; your keys never leave it.
@@ -50,7 +74,7 @@ On the **live site**, the **Real Ledger** mode works out of the box (WebHID, no 
 ### Optional: Claude
 Add `VITE_ANTHROPIC_API_KEY` to `.env` to power the agent with Claude (like the Ledger Agent CLI). Without a key, a built-in keyless planner runs the same flows.
 
-> **Note:** on-device signing is real (a genuine `r/s/v` signature comes back from the device). Balances and quotes are demo data unless a funded account is configured.
+> **Note:** on-device signing is real — a genuine `r/s/v` comes back from the device, is verified to recover to your account, and is assembled into a real signed transaction (broadcast is dry-run by default). Balances and quotes are demo data unless a funded account is configured.
 
 ---
 
