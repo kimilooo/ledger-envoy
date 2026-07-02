@@ -67,24 +67,102 @@ lights up:
 ### Languages
 The whole interface is available in **English, French, German and Turkish** — switch with the toggle in the top-right.
 
-### Run locally
+## ▶️ Run it
+
+```
+┌────────────┐   goal    ┌──────────────┐  proposal  ┌──────────────┐
+│  You (UI)  │──────────▶│  Agent /     │───────────▶│ Approval +   │
+│ :5174      │           │  Planner     │            │ Preflight    │
+└────────────┘           └──────┬───────┘            └──────┬───────┘
+      ▲                         │ reads (balances/quotes)   │ SIGN
+      │ result                  ▼                           ▼
+      │                  ┌──────────────┐            ┌──────────────┐
+      └──────────────────│ CLI bridge   │            │ Ledger device│
+                         │ :3002        │            │ (DMK/WebHID  │
+                         │ wallet-cli   │            │  or Speculos)│
+                         └──────────────┘            └──────────────┘
+                     read-only, no keys           the ONLY thing that signs
+```
+
+### Prerequisites
+- **Node 20+** and **npm**
+- (Optional, for real on-device signing without hardware) **Docker Desktop**
+
+### ① 60-second demo — no hardware, no keys
 ```bash
+git clone https://github.com/kimilooo/ledger-envoy.git
+cd ledger-envoy
 npm install
-npm run dev:all      # starts the CLI bridge + the app
-# open http://localhost:5174
+
+# start the two processes (use two terminals — most reliable on every OS):
+npm run server      # terminal 1 → CLI bridge on http://localhost:3002
+npm run dev         # terminal 2 → app on   http://localhost:5174
+# (macOS/Linux shortcut: npm run dev:all)
 ```
-Optional — the **Emulator** mode needs a local Speculos (via Docker):
+Open **http://localhost:5174**. The agent plans with a built-in keyless planner and
+returns demo balances/quotes. **Native ETH sends still sign for real** if a device
+is connected (below); everything else is a safe dry-run.
+
+### ② Real on-device signing with the Speculos emulator (no physical Ledger)
+The repo ships the Ethereum app (`ethereum_nanosp.elf`) so this is copy-paste:
+
 ```bash
+# 1) start Speculos with the Ethereum app on port 5000
+#    (bash / macOS / Linux / Git-Bash)
 docker run -d --name speculos -p 5000:5000 \
-  -v /path/to/eth-app:/apps ghcr.io/ledgerhq/speculos \
-  --model nanosp --display headless --api-port 5000 /apps/eth.elf
+  -v "$PWD:/apps" ghcr.io/ledgerhq/speculos:latest \
+  --model nanosp --display headless --api-port 5000 /apps/ethereum_nanosp.elf
+
+#    Windows PowerShell equivalent:
+#    docker run -d --name speculos -p 5000:5000 -v "${PWD}:/apps" `
+#      ghcr.io/ledgerhq/speculos:latest --model nanosp --display headless `
+#      --api-port 5000 /apps/ethereum_nanosp.elf
+
+# 2) run the app (two terminals, as above)
+npm run server
+npm run dev
 ```
-On the **live site**, the **Real Ledger** mode works out of the box (WebHID, no backend); the balances/quotes shown there are demo data.
+Open **http://localhost:5174** → the top bar flips to **DEVICE LIVE**. Then:
+1. Click **Send 0.001 ETH** (a native transfer — the ETH app clear-signs it).
+2. Press **SIGN**.
+3. On the device screen (left), press **▸ NEXT** to scroll the review screens, then **✓ APPROVE** on *Accept and send*.
+4. You get: `✅ SIGNED ON DEVICE · verified for 0x… · hash: 0x…` — a genuine `r/s/v`, verified to recover to the device account, assembled into a real signed tx (broadcast is **dry-run** by default).
 
-### Optional: Claude
-Add `VITE_ANTHROPIC_API_KEY` to `.env` to power the agent with Claude (like the Ledger Agent CLI). Without a key, a built-in keyless planner runs the same flows.
+Stop the emulator with `docker rm -f speculos`.
 
-> **Note:** on-device signing is real — a genuine `r/s/v` comes back from the device, is verified to recover to your account, and is assembled into a real signed transaction (broadcast is dry-run by default). Balances and quotes are demo data unless a funded account is configured.
+### ③ Real Ledger over USB (WebHID)
+Works on the **live site** with no backend. Open in **Chrome/Edge**, pick **Real Ledger → Connect**, unlock, open the Ethereum app, then propose an action and **Sign on Ledger**.
+
+### Optional — power the agent with Claude
+- **Dev:** put `VITE_ANTHROPIC_API_KEY=sk-ant-…` in `.env` (⚠️ bundled into the build — dev only).
+- **Prod (key off the browser):** leave `VITE_ANTHROPIC_API_KEY` empty, set `ANTHROPIC_API_KEY` on the bridge and `VITE_AGENT_VIA_BRIDGE=1` — Claude runs through the bridge's `/api/agent` proxy.
+
+Without any key, the built-in **keyless planner** runs the same flows.
+
+### Ports & Ledger tooling
+| Port | What |
+|---|---|
+| `5174` | the app (Vite) |
+| `3002` | the CLI bridge (`wallet-cli` + Speculos proxy) |
+| `5000` | Speculos HTTP API |
+
+This project follows Ledger's **AI Tools** model. To drive a real funded wallet, install the official tooling:
+```bash
+npm i -g @ledgerhq/wallet-cli                 # the Ledger Wallet CLI
+npx skills add LedgerHQ/agent-skills -s wallet-cli-usage
+```
+See [Ledger Wallet CLI](https://developers.ledger.com/docs/ai-tools/ledger-cli) and [Ledger DMK skills](https://developers.ledger.com/docs/ai-tools/ledger-dmk-skills).
+
+### Troubleshooting (the real gotchas)
+| Symptom | Cause → fix |
+|---|---|
+| Top bar says **CLI OFFLINE** | The bridge isn't running or the browser origin isn't allow-listed. Start `npm run server`; the bridge allows `localhost:5173/5174/5175`. |
+| **DEVICE PREVIEW** (not LIVE) | Speculos isn't up. Run the Docker command; check `curl localhost:5000/screenshot` returns 200. |
+| **Sign failed: Failed to fetch** | The public RPC used for nonce/fees was unreachable. Envoy falls back to defaults automatically; the signature is still produced and verified. |
+| Swap/yield shows a result but no on-device prompt | Those route through the CLI (multi-step) in the shipped version — only **native sends** clear-sign as a single on-device tx. |
+| Device rejects with *blind signing* | Contract calls need blind signing enabled; native ETH transfers clear-sign without it (that's why the demo signs sends). |
+
+> **Honesty note:** on-device signing is real (genuine `r/s/v`, verified, assembled into a real signed tx — dry-run by default). Balances and quotes are demo data unless a funded account is configured via `wallet-cli`.
 
 ---
 
