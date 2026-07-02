@@ -44,9 +44,19 @@ lights up:
 - **Real hash, honest labels.** The tx hash comes from the real signed bytes
   (dry-run by default). Native transfers are genuinely **clear-signed** by the
   ETH app; swaps route through the CLI rather than fake-signing a fixed transfer.
-- **Real clear-signing recipe.** [`clearsign/`](clearsign/) reproduces the
-  self-signed EIP-712 filter descriptors for a `CAL_TEST_KEY` Speculos app
-  (schemaHash / preimage per app-ethereum), with a fail-closed guard.
+- **Real clear-signing recipe, wired + fail-closed.** [`clearsign/`](clearsign/)
+  reproduces the self-signed EIP-712 filter descriptors for a `CAL_TEST_KEY`
+  Speculos app (schemaHash / preimage per app-ethereum). When a swap is proposed
+  the approval panel actually drives it — signs the descriptors on the bridge,
+  runs `assertFilterLoaded` (fail-closed if the TYPES don't match), builds the
+  `hw-app-eth` `loadConfig` (`calServiceURL:null`), and arms the `e01e` filtering
+  watcher. **Honest boundary:** the final on-device rendering of swap fields
+  needs an `app-ethereum` built with `CAL_TEST_KEY=1` (external); until then
+  swaps execute as a multi-step **CLI** flow and the UI says so plainly — no
+  fake "clear-signed" claim.
+- **Key stays off the browser.** Leave the `VITE_` key empty, set
+  `ANTHROPIC_API_KEY` on the bridge and `VITE_AGENT_VIA_BRIDGE=1`; Claude then
+  runs through the bridge's `/api/agent` proxy.
 - **Hardened bridge.** Agent commands are matched against an exact grammar and
   run via `execFile` (no shell); CORS is locked to local origins.
 

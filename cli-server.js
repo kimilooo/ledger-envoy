@@ -12,10 +12,15 @@
 import { createServer } from 'http';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
+import { readFileSync } from 'fs';
+import { fileURLToPath } from 'url';
+import { dirname, join } from 'path';
+import { signOrder } from './clearsign/filter-signer.mjs';
 
 const execFileAsync = promisify(execFile);
 const PORT = 3002;
 const SPECULOS = process.env.SPECULOS_URL || 'http://localhost:5000';
+const HERE = dirname(fileURLToPath(import.meta.url));
 
 // ── CORS: only trusted local dev origins (a signing bridge must not answer
 //    arbitrary websites). ──
@@ -166,6 +171,31 @@ const server = createServer(async (req, res) => {
   if (req.method === 'POST' && req.url === '/api/toggle-mode') {
     forceDemo = !forceDemo;
     return send(req, res, 200, { status: 'ok', cliAvailable, mode: cliAvailable && !forceDemo ? 'live' : 'demo' });
+  }
+
+  // ── Server-side Anthropic proxy — keeps the key off the browser ──
+  if (req.method === 'POST' && req.url === '/api/agent') {
+    const key = process.env.ANTHROPIC_API_KEY;
+    if (!key) return send(req, res, 501, { error: 'ANTHROPIC_API_KEY not set on the bridge' });
+    let p; try { p = await body(req); } catch { return send(req, res, 400, { error: 'bad json' }); }
+    try {
+      const up = await fetch('https://api.anthropic.com/v1/messages', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01' },
+        body: JSON.stringify(p),
+      });
+      return send(req, res, up.status, await up.json());
+    } catch (e) { return send(req, res, 502, { error: `upstream: ${e.message}` }); }
+  }
+
+  // ── Clear-sign filter signing — CAL test key stays server-side ──
+  if (req.method === 'POST' && req.url === '/api/clearsign') {
+    let p; try { p = await body(req); } catch { return send(req, res, 400, { error: 'bad json' }); }
+    let calPem;
+    try { calPem = readFileSync(join(HERE, 'clearsign', 'cal.pem'), 'utf8'); }
+    catch { return send(req, res, 501, { error: 'clearsign/cal.pem missing — run: npm run clearsign:keygen' }); }
+    try { return send(req, res, 200, signOrder(p, calPem)); }
+    catch (e) { return send(req, res, 400, { error: `descriptor invalid: ${e.message}` }); }
   }
 
   if (req.method === 'POST' && req.url === '/api/cli') {

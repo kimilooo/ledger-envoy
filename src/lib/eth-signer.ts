@@ -9,12 +9,15 @@ import type { DeviceManagementKit } from '@ledgerhq/device-management-kit';
 export function createEthSigner(dmk: DeviceManagementKit, sessionId: string) {
   // Strip the default context loaders: against a local/emulated device the
   // online CAL & web3-checks calls 422 and can intermittently fail the sign.
-  // Removing them makes signing deterministic; plain transfers still clear-sign.
-  const contextModule = new ContextModuleBuilder({ originToken: 'ledger-copilot' })
+  // Removing them makes signing deterministic. This means NO ERC-7730 descriptor
+  // reaches the device via this path — a native ETH transfer still clear-signs
+  // (the ETH app renders amount + recipient itself), but contract calls would be
+  // raw. For descriptor-driven clear-signing see src/lib/clearsign-swap.ts.
+  const contextModule = new ContextModuleBuilder({ originToken: 'ledger-envoy' })
     .setChain(ContextModuleChainID.Ethereum)
     .removeDefaultLoaders()
     .build();
-  return new SignerEthBuilder({ dmk, sessionId, originToken: 'ledger-copilot' })
+  return new SignerEthBuilder({ dmk, sessionId, originToken: 'ledger-envoy' })
     .withContextModule(contextModule)
     .build();
 }

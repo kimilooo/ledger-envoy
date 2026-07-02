@@ -136,16 +136,33 @@ async function runTool(name: string, input: any, setPending: (p: PendingAction) 
   }
 }
 
+const BRIDGE = import.meta.env.VITE_CLI_SERVER_URL ?? 'http://localhost:3002';
+
+// One Claude turn. With a browser key we call the SDK directly (dev). With an
+// empty key we route through the bridge's /api/agent proxy so the key stays
+// server-side and is never bundled into the front-end (review item #4).
+async function createMessage(apiKey: string, reqBody: Anthropic.MessageCreateParamsNonStreaming): Promise<Anthropic.Message> {
+  if (apiKey) {
+    const client = new Anthropic({ apiKey, dangerouslyAllowBrowser: true });
+    return client.messages.create(reqBody) as unknown as Promise<Anthropic.Message>;
+  }
+  const res = await fetch(`${BRIDGE}/api/agent`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(reqBody),
+  });
+  const json = await res.json();
+  if (!res.ok) throw new Error(json.error || `agent proxy ${res.status}`);
+  return json as Anthropic.Message;
+}
+
 // ── Claude-powered runner (like the Ledger Agent CLI) ──
 export async function runClaudeCopilot(goal: string, apiKey: string, onStep: (s: Step) => void): Promise<CopilotResult> {
-  const client = new Anthropic({ apiKey, dangerouslyAllowBrowser: true });
   const messages: Anthropic.MessageParam[] = [{ role: 'user', content: goal }];
   const steps: Step[] = [];
   let pending: PendingAction | null = null;
   const setPending = (p: PendingAction) => { pending = p; };
 
   for (let i = 0; i < 8; i++) {
-    const res = await client.messages.create({
+    const res = await createMessage(apiKey, {
       model: 'claude-haiku-4-5-20251001',
       max_tokens: 1024,
       system: SYSTEM_PROMPT,
@@ -248,11 +265,21 @@ export function hasKey(apiKey: string): boolean {
 }
 
 export async function runCopilot(goal: string, apiKey: string, onStep: (s: Step) => void): Promise<CopilotResult> {
+  // Production path: leave the browser key empty and set ANTHROPIC_API_KEY on
+  // the bridge, then VITE_AGENT_VIA_BRIDGE=1 — Claude runs via /api/agent and
+  // the key never ships to the browser. Otherwise fall back to the keyless planner.
+  const viaBridge = import.meta.env.VITE_AGENT_VIA_BRIDGE === '1';
   if (hasKey(apiKey)) {
     try {
       return await runClaudeCopilot(goal, apiKey, onStep);
     } catch (e) {
       onStep({ id: uid(), role: 'agent', text: `Claude unavailable (${(e as Error).message}). Falling back to the built-in planner.` });
+    }
+  } else if (viaBridge) {
+    try {
+      return await runClaudeCopilot(goal, '', onStep); // key stays on the bridge
+    } catch (e) {
+      onStep({ id: uid(), role: 'agent', text: `Bridge agent unavailable (${(e as Error).message}). Using the keyless planner.` });
     }
   }
   return runSimulatedCopilot(goal, onStep);
